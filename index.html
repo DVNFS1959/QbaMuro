@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Muro de Firmas | MiCubaRed</title>
+
+<style>
+:root{
+  --brick:#8b1e1e;
+  --brick-dark:#5c1313;
+  --gold:#ffd36a;
+}
+
+*{box-sizing:border-box;font-family:Segoe UI,sans-serif}
+
+body{
+  margin:0;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      var(--brick),
+      var(--brick) 60px,
+      var(--brick-dark) 60px,
+      var(--brick-dark) 64px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent,
+      transparent 120px,
+      rgba(0,0,0,.15) 120px,
+      rgba(0,0,0,.15) 124px
+    );
+  color:#fff;
+  min-height:100vh;
+}
+
+header{
+  text-align:center;
+  padding:40px 20px;
+  background:rgba(0,0,0,.6);
+}
+
+section{
+  max-width:1200px;
+  margin:auto;
+  padding:30px;
+}
+
+.form{
+  background:rgba(0,0,0,.75);
+  border-radius:18px;
+  padding:25px;
+  margin-bottom:40px;
+}
+
+input, textarea, select{
+  width:100%;
+  background:#111;
+  border:1px solid #333;
+  border-radius:12px;
+  padding:12px;
+  color:#fff;
+  margin-bottom:15px;
+}
+
+textarea{resize:none;height:90px}
+
+button{
+  background:linear-gradient(135deg,#ff4d4d,#b11212);
+  border:none;
+  padding:12px 30px;
+  border-radius:30px;
+  color:#fff;
+  cursor:pointer;
+}
+
+.wall{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(280px,1fr));
+  gap:30px;
+}
+
+.card{
+  background:linear-gradient(180deg,#222,#000);
+  border-radius:14px;
+  padding:20px;
+  box-shadow:0 20px 40px rgba(0,0,0,.8);
+  position:relative;
+}
+
+.card h3{
+  margin:0;
+  font-family:cursive;
+  color:#ffb3b3;
+}
+
+.country{font-size:.8rem;opacity:.7}
+.msg{margin:12px 0}
+.time{font-size:.7rem;opacity:.6}
+
+.badge{
+  position:absolute;
+  top:12px;
+  right:12px;
+  background:var(--gold);
+  color:#000;
+  padding:5px 10px;
+  border-radius:20px;
+  font-size:.7rem;
+  font-weight:bold;
+}
+
+.pin{
+  position:absolute;
+  top:12px;
+  left:12px;
+}
+
+.admin{
+  margin-top:10px;
+  display:flex;
+  gap:8px;
+}
+
+.admin button{
+  flex:1;
+  background:#333;
+  border:none;
+  color:#fff;
+  border-radius:20px;
+  padding:6px;
+  font-size:.7rem;
+  cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>🧱 Muro de Firmas</h1>
+  <p>Las huellas quedan grabadas en MiCubaRed</p>
+</header>
+
+<section>
+
+<div class="form">
+  <h2>Deja tu firma</h2>
+  <input id="name" placeholder="Nombre o alias">
+  <select id="country">
+    <option value="">País</option>
+    <option>Cuba</option>
+    <option>Estados Unidos</option>
+    <option>México</option>
+    <option>España</option>
+    <option>Argentina</option>
+    <option>Colombia</option>
+    <option>Otro</option>
+  </select>
+  <textarea id="msg" maxlength="200" placeholder="Mensaje"></textarea>
+  <button onclick="add()">Firmar</button>
+</div>
+
+<div class="wall" id="wall"></div>
+
+</section>
+
+<!-- Firebase -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+  import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyCveGVJk5IIIqLEuI2Yv7fHBbGhis1gGwM",
+    authDomain: "cubamuro-a03b4.firebaseapp.com",
+    projectId: "cubamuro-a03b4",
+    storageBucket: "cubamuro-a03b4.firebasestorage.app",
+    messagingSenderId: "478035108763",
+    appId: "1:478035108763:web:0805a08a8805aa73dd773e"
+  };
+
+  // Inicializar Firebase
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const firmasCollection = collection(db, "firmas");
+
+  const nameInput = document.getElementById("name");
+  const countryInput = document.getElementById("country");
+  const msgInput = document.getElementById("msg");
+  const wall = document.getElementById("wall");
+  const ADMIN_KEY = "micubared_admin";
+
+  function admin(){ return prompt("Clave admin:")===(ADMIN_KEY); }
+
+  function render(data, id){
+    let d=document.createElement("div");
+    const s = data.data();
+    d.className="card";
+    d.innerHTML=`
+      ${s.pin?'<div class="pin">📌</div>':''}
+      ${s.ver?'<div class="badge">VERIFICADO</div>':''}
+      <h3>${s.name}</h3>
+      <div class="country">${s.country}</div>
+      <div class="msg">${s.msg}</div>
+      <div class="time">${new Date(s.time).toLocaleString()}</div>
+      <div class="admin">
+        <button onclick="verify('${id}')">Verificar</button>
+        <button onclick="pin('${id}')">Anclar</button>
+        <button onclick="removeSig('${id}')">Eliminar</button>
+      </div>
+    `;
+    wall.appendChild(d);
+  }
+
+  function load(){
+    wall.innerHTML="";
+    onSnapshot(firmasCollection, snapshot => {
+      const sorted = snapshot.docs.sort((a,b)=>b.data().time - a.data().time);
+      wall.innerHTML="";
+      sorted.forEach(doc => render(doc, doc.id));
+    });
+  }
+
+  async function add(){
+    const name = nameInput.value.trim();
+    const country = countryInput.value;
+    const msg = msgInput.value.trim();
+    if(!name || !country || !msg){ alert("Completa todos los campos"); return; }
+    await addDoc(firmasCollection,{
+      name, country, msg, time:Date.now(), ver:false, pin:false
+    });
+    nameInput.value=""; countryInput.value=""; msgInput.value="";
+  }
+
+  async function verify(id){
+    if(!admin()) return;
+    const docRef = doc(db,"firmas",id);
+    const s = await docRef.get();
+    await updateDoc(docRef,{ver: !(s.data().ver)});
+  }
+
+  async function pin(id){
+    if(!admin()) return;
+    const docRef = doc(db,"firmas",id);
+    const s = await docRef.get();
+    await updateDoc(docRef,{pin: !(s.data().pin)});
+  }
+
+  async function removeSig(id){
+    if(!admin()) return;
+    if(!confirm("¿Eliminar esta firma definitivamente?")) return;
+    const docRef = doc(db,"firmas",id);
+    await deleteDoc(docRef);
+  }
+
+  window.add = add;
+  window.verify = verify;
+  window.pin = pin;
+  window.removeSig = removeSig;
+
+  load();
+</script>
+
+</body>
+</html>
